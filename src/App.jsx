@@ -55,7 +55,7 @@ function saldoPeriode(tx, rekening, vanaf, tot) {
 }
 const SEED_YEARS = [2025,2026,2027];
 
-const APP_VERSIE = '27-11-2026';
+const APP_VERSIE = '04-12-2026';
 const SEED_SLOTS = ["ma 11.00 - 16.00","di 10.00 - 16.00","wo 09.00 - 12.30","wo 19.00 - 22.00","do 09.30 - 16.00","do 19.00 - 22.00"];
 const SEED_AGENDAPUNTEN_VOORAF = ["Opening", "Mededelingen", "Vaststellen agenda", "Notulen vorige vergadering"];
 const SEED_AGENDAPUNTEN_AFSLUITEND = ["Rondvraag", "Sluiting"];
@@ -2714,7 +2714,7 @@ function MeetingList({ members, vergaderingen, setVergaderingen, actielijst, set
     ? (a.datum || '').localeCompare(b.datum || '')
     : (b.datum || '').localeCompare(a.datum || ''));
 
-  function createMeeting(f, neemOver, standaardPunten) {
+  function createMeeting(f, standaardPunten, actiepuntPunt, actielijstOpnemen) {
     const id = uid(vergaderingen);
     let volgId = 1;
     const agendapunten = [];
@@ -2725,16 +2725,21 @@ function MeetingList({ members, vergaderingen, setVergaderingen, actielijst, set
     }
     if (standaardPunten) agendapuntenVooraf.forEach(t => voegToe(t));
     let actiepuntenPuntId = null;
-    const actiepuntenTitel = 'Actiepunten vorige vergadering(en)';
-    if (neemOver && openActies.length) {
-      actiepuntenPuntId = voegToe(actiepuntenTitel, 'Zie de actiepunten hieronder — aan te vinken zodra afgerond.');
+    const actiepuntenTitel = 'Actiepunten vorige vergadering';
+    const neemActielijstOver = !!(actiepuntPunt && actielijstOpnemen && openActies.length);
+    if (actiepuntPunt) {
+      actiepuntenPuntId = voegToe(actiepuntenTitel, neemActielijstOver ? 'Zie de actiepunten hieronder — aan te vinken zodra afgerond.' : '');
+      const punt = agendapunten[agendapunten.length - 1];
+      punt.vorigeActies = true;
+      punt.actielijstOpgenomen = neemActielijstOver;
     }
     if (standaardPunten) agendapuntenAfsluitend.forEach(t => voegToe(t));
     setVergaderingen([...vergaderingen, { id, ...f, agendapunten }]);
-    if (actiepuntenPuntId != null) {
+    if (actiepuntenPuntId != null && neemActielijstOver) {
       const openIds = new Set(openActies.map(a => a.id));
       setActielijst(actielijst.map(a => openIds.has(a.id)
-        ? { ...a, vergaderingId: id, vergaderingTitel: f.titel, agendapuntId: actiepuntenPuntId, agendapuntTitel: actiepuntenTitel }
+        ? { ...a, vorigeKoppeling: { vergaderingId: a.vergaderingId, vergaderingTitel: a.vergaderingTitel, agendapuntId: a.agendapuntId, agendapuntTitel: a.agendapuntTitel },
+            vergaderingId: id, vergaderingTitel: f.titel, agendapuntId: actiepuntenPuntId, agendapuntTitel: actiepuntenTitel }
         : a));
     }
     onLog(`Vergadering aangemaakt: ${f.titel} (${f.datum})`, 'vergaderingen');
@@ -2809,7 +2814,8 @@ function MeetingList({ members, vergaderingen, setVergaderingen, actielijst, set
 
 function NewMeetingModal({ members, openActies, agendapuntenVooraf, agendapuntenAfsluitend, onSave, onClose }) {
   const [f, setF] = useState({ datum: new Date().toISOString().slice(0, 10), titel: 'Bestuursvergadering', locatie: '', aanwezigen: '' });
-  const [neemOver, setNeemOver] = useState(openActies.length > 0);
+  const [actiepuntPunt, setActiepuntPunt] = useState(true);
+  const [actielijstOpnemen, setActielijstOpnemen] = useState(openActies.length > 0);
   const [standaardPunten, setStandaardPunten] = useState(true);
   const kandidaten = members.filter(m => m.functie && m.functie.trim()).sort((a, b) => fullName(a).localeCompare(fullName(b)));
   function upd(k, v) { setF(s => ({ ...s, [k]: v })); }
@@ -2826,16 +2832,20 @@ function NewMeetingModal({ members, openActies, agendapuntenVooraf, agendapunten
           <input type="checkbox" checked={standaardPunten} onChange={e => setStandaardPunten(e.target.checked)} className="mt-0.5" />
           <span>Standaard agendapunten toevoegen ({agendapuntenVooraf.join(', ')} … {agendapuntenAfsluitend.join(', ')})</span>
         </label>
+        <label className="flex items-start gap-2 text-sm rounded-lg p-2.5" style={{ background: C.paperDim }}>
+          <input type="checkbox" checked={actiepuntPunt} onChange={e => setActiepuntPunt(e.target.checked)} className="mt-0.5" />
+          <span>Agendapunt "Actiepunten vorige vergadering" toevoegen</span>
+        </label>
         {openActies.length > 0 && (
-          <label className="flex items-start gap-2 text-sm rounded-lg p-2.5" style={{ background: C.paperDim }}>
-            <input type="checkbox" checked={neemOver} onChange={e => setNeemOver(e.target.checked)} className="mt-0.5" />
-            <span>Neem de {openActies.length} openstaande actiepunten van vorige vergaderingen over als agendapunt</span>
+          <label className="flex items-start gap-2 text-sm rounded-lg p-2.5 ml-6" style={{ background: C.paperDim, opacity: actiepuntPunt ? 1 : 0.5 }}>
+            <input type="checkbox" disabled={!actiepuntPunt} checked={actiepuntPunt && actielijstOpnemen} onChange={e => setActielijstOpnemen(e.target.checked)} className="mt-0.5" />
+            <span>Actielijst opnemen: de {openActies.length} openstaande actiepunten bij dit agendapunt zetten</span>
           </label>
         )}
       </div>
       <div className="flex justify-end gap-2 mt-5">
         <Btn tone="ghost" onClick={onClose}>Annuleren</Btn>
-        <Btn onClick={() => onSave(f, neemOver, standaardPunten)} disabled={!f.titel || !f.datum}>Aanmaken</Btn>
+        <Btn onClick={() => onSave(f, standaardPunten, actiepuntPunt, actielijstOpnemen)} disabled={!f.titel || !f.datum}>Aanmaken</Btn>
       </div>
     </Modal>
   );
@@ -2918,6 +2928,24 @@ function MeetingDetail({ members, vergadering, vergaderingen, setVergaderingen, 
   function toggleActie(id) {
     setActielijst(actielijst.map(a => a.id === id ? { ...a, status: a.status === 'klaar' ? 'open' : 'klaar' } : a));
   }
+  // Is dit het agendapunt "Actiepunten vorige vergadering"? (ook herkend aan de titel, voor oudere vergaderingen)
+  function isVorigeActiesPunt(p) { return !!p.vorigeActies || /^Actiepunten vorige vergadering/i.test(p.titel || ''); }
+  function actielijstOpgenomen(p) { return p.actielijstOpgenomen != null ? p.actielijstOpgenomen : actielijst.some(a => a.agendapuntId === p.id); }
+  function zetActielijstOpgenomen(p, aan) {
+    if (aan) {
+      setActielijst(actielijst.map(a => (a.status !== 'klaar' && a.agendapuntId !== p.id)
+        ? { ...a, vorigeKoppeling: { vergaderingId: a.vergaderingId, vergaderingTitel: a.vergaderingTitel, agendapuntId: a.agendapuntId, agendapuntTitel: a.agendapuntTitel },
+            vergaderingId: vergadering.id, vergaderingTitel: vergadering.titel, agendapuntId: p.id, agendapuntTitel: p.titel }
+        : a));
+      onLog(`Actielijst opgenomen bij agendapunt: ${p.titel} (${vergadering.titel})`, 'vergaderingen');
+    } else {
+      setActielijst(actielijst.map(a => (a.agendapuntId === p.id && a.status !== 'klaar' && a.vorigeKoppeling)
+        ? (({ vorigeKoppeling, ...rest }) => ({ ...rest, ...vorigeKoppeling }))(a)
+        : a));
+      onLog(`Actielijst niet meer opgenomen bij agendapunt: ${p.titel} (${vergadering.titel})`, 'vergaderingen');
+    }
+    updatePunt(p.id, { vorigeActies: true, actielijstOpgenomen: aan });
+  }
   function removeActie(id) {
     setActielijst(actielijst.filter(a => a.id !== id));
   }
@@ -2976,7 +3004,7 @@ function MeetingDetail({ members, vergadering, vergaderingen, setVergaderingen, 
                 {!readOnly && <button onClick={() => setDelPuntId(p.id)} className="p-1.5 rounded hover:bg-black/5" style={{ color: C.rose }}><Trash2 size={14} /></button>}
               </div>
               <Field label="Toelichting (optioneel, vooraf)">
-                <DebouncedField disabled={readOnly} value={p.toelichting || ''} onCommit={v => updatePunt(p.id, { toelichting: v })} />
+                <DebouncedField textarea disabled={readOnly} value={p.toelichting || ''} onCommit={v => updatePunt(p.id, { toelichting: v })} />
               </Field>
               <div className="mt-2">
                 <Field label="Notulen">
@@ -3009,6 +3037,12 @@ function MeetingDetail({ members, vergadering, vergaderingen, setVergaderingen, 
                   </div>
                 ) : <p className="text-xs italic" style={{ color: C.inkSoft }}>Geen bijlagen.</p>}
               </div>
+              {isVorigeActiesPunt(p) && !readOnly && (
+                <label className="flex items-start gap-2 text-sm rounded-lg p-2 mt-2.5" style={{ background: C.paperDim }}>
+                  <input type="checkbox" className="mt-0.5" checked={actielijstOpgenomen(p)} onChange={e => zetActielijstOpgenomen(p, e.target.checked)} />
+                  <span>Actielijst bij dit agendapunt opnemen <span className="text-xs" style={{ color: C.inkSoft }}>— zet alle openstaande actiepunten uit de actielijst hieronder. Uitvinken zet nog openstaande punten terug naar hun vorige vergadering; afgevinkte punten blijven hier staan.</span></span>
+                </label>
+              )}
               <div className="mt-2.5">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-medium" style={{ color: C.inkSoft }}>Actiepunten bij dit agendapunt</span>
