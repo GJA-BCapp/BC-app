@@ -2530,14 +2530,36 @@ function downloadPrintableHtmlVrij({ titel, bodyHtml }) {
 /* =========================================================================
    VERGADERINGEN — agenda, notulen & actielijst gekoppeld, export naar Word
 ========================================================================= */
-function vergaderingWordHtml(v, actielijst, logoHoogteCm) {
+/* Agendapunt "Actiepunten vorige vergadering": herkenbaar aan de vlag of (oudere vergaderingen) aan de titel. */
+function isVorigeActiesPunt(p) { return !!p.vorigeActies || /^Actiepunten vorige vergadering/i.test(p.titel || ''); }
+function actielijstOpgenomenBijPunt(p) { return p.actielijstOpgenomen === true; }
+/* Actiepunten van VORIGE vergaderingen die bij dat agendapunt getoond worden: nog open, of tijdens deze
+   vergadering afgerond. De punten blijven bij hun oorspronkelijke vergadering/agendapunt horen. */
+function overgenomenActies(v, actielijst, vergaderingen) {
+  return actielijst.filter(a => {
+    if (a.vergaderingId === v.id) return false;
+    if (!(a.status !== 'klaar' || a.afgerondIn === v.id)) return false;
+    const orig = vergaderingen.find(x => x.id === a.vergaderingId);
+    if (orig && (orig.datum || '') > (v.datum || '')) return false; // alleen vergaderingen van vóór deze
+    return true;
+  });
+}
+function herkomstTekst(a, vergaderingen) {
+  const orig = vergaderingen.find(x => x.id === a.vergaderingId);
+  const datum = orig && orig.datum ? fmtDate(orig.datum) : '';
+  return [a.agendapuntTitel, [a.vergaderingTitel, datum].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || '—';
+}
+
+function vergaderingWordHtml(v, actielijst, logoHoogteCm, vergaderingen = []) {
   const gekoppeld = actielijst.filter(a => a.vergaderingId === v.id);
   const agendaLijst = v.agendapunten.map(p => `<li>${escapeHtml(p.titel)}${p.toelichting ? ' — <em>' + escapeHtml(p.toelichting) + '</em>' : ''}</li>`).join('');
   const notulenHtml = v.agendapunten.map((p, i) => {
-    const acties = actielijst.filter(a => a.agendapuntId === p.id);
+    const acties = actielijst.filter(a => a.vergaderingId === v.id && a.agendapuntId === p.id);
+    const overgenomen = (isVorigeActiesPunt(p) && actielijstOpgenomenBijPunt(p)) ? overgenomenActies(v, actielijst, vergaderingen) : [];
+    const overgenomenHtml = overgenomen.length ? `<p><strong>Actiepunten van vorige vergaderingen:</strong></p><table><tr><th>Actiepunt</th><th>Afkomstig uit</th><th>Wie</th><th>Deadline</th><th>Status</th></tr>${overgenomen.map(a => `<tr><td>${escapeHtml(a.omschrijving)}</td><td>${escapeHtml(herkomstTekst(a, vergaderingen))}</td><td>${escapeHtml(a.wie || '—')}</td><td>${a.deadline ? fmtDate(a.deadline) : '—'}</td><td>${a.status === 'klaar' ? 'Klaar' : 'Open'}</td></tr>`).join('')}</table>` : '';
     const actiesHtml = acties.length ? `<table><tr><th>Actiepunt</th><th>Wie</th><th>Deadline</th><th>Status</th></tr>${acties.map(a => `<tr><td>${escapeHtml(a.omschrijving)}</td><td>${escapeHtml(a.wie || '—')}</td><td>${a.deadline ? fmtDate(a.deadline) : '—'}</td><td class="${a.status === 'klaar' ? 'status-klaar' : 'status-open'}">${a.status === 'klaar' ? 'Klaar' : 'Open'}</td></tr>`).join('')}</table>` : '';
     const bijlHtml = (p.bijlagen && p.bijlagen.length) ? `<p><strong>Bijlagen:</strong> ${p.bijlagen.map(b => escapeHtml(b.naam)).join('; ')}</p>` : '';
-    return `<h3>${i + 1}. ${escapeHtml(p.titel)}</h3><p>${escapeHtml(p.notulen || '(geen notulen ingevoerd)').replace(/\n/g, '<br/>')}</p>${bijlHtml}${actiesHtml}`;
+    return `<h3>${i + 1}. ${escapeHtml(p.titel)}</h3><p>${escapeHtml(p.notulen || '(geen notulen ingevoerd)').replace(/\n/g, '<br/>')}</p>${bijlHtml}${overgenomenHtml}${actiesHtml}`;
   }).join('');
   const actieTabel = gekoppeld.length
     ? `<table><tr><th>Actiepunt</th><th>Agendapunt</th><th>Wie</th><th>Deadline</th><th>Status</th></tr>${gekoppeld.map(a => `<tr><td>${escapeHtml(a.omschrijving)}</td><td>${escapeHtml(a.agendapuntTitel || '—')}</td><td>${escapeHtml(a.wie || '—')}</td><td>${a.deadline ? fmtDate(a.deadline) : '—'}</td><td class="${a.status === 'klaar' ? 'status-klaar' : 'status-open'}">${a.status === 'klaar' ? 'Klaar' : 'Open'}</td></tr>`).join('')}</table>`
@@ -2726,22 +2748,14 @@ function MeetingList({ members, vergaderingen, setVergaderingen, actielijst, set
     if (standaardPunten) agendapuntenVooraf.forEach(t => voegToe(t));
     let actiepuntenPuntId = null;
     const actiepuntenTitel = 'Actiepunten vorige vergadering';
-    const neemActielijstOver = !!(actiepuntPunt && actielijstOpnemen && openActies.length);
     if (actiepuntPunt) {
-      actiepuntenPuntId = voegToe(actiepuntenTitel, neemActielijstOver ? 'Zie de actiepunten hieronder — aan te vinken zodra afgerond.' : '');
+      actiepuntenPuntId = voegToe(actiepuntenTitel, '');
       const punt = agendapunten[agendapunten.length - 1];
       punt.vorigeActies = true;
-      punt.actielijstOpgenomen = neemActielijstOver;
+      punt.actielijstOpgenomen = !!actielijstOpnemen; // lijst van vorige vergaderingen tonen: later aan/uit te zetten
     }
     if (standaardPunten) agendapuntenAfsluitend.forEach(t => voegToe(t));
     setVergaderingen([...vergaderingen, { id, ...f, agendapunten }]);
-    if (actiepuntenPuntId != null && neemActielijstOver) {
-      const openIds = new Set(openActies.map(a => a.id));
-      setActielijst(actielijst.map(a => openIds.has(a.id)
-        ? { ...a, vorigeKoppeling: { vergaderingId: a.vergaderingId, vergaderingTitel: a.vergaderingTitel, agendapuntId: a.agendapuntId, agendapuntTitel: a.agendapuntTitel },
-            vergaderingId: id, vergaderingTitel: f.titel, agendapuntId: actiepuntenPuntId, agendapuntTitel: actiepuntenTitel }
-        : a));
-    }
     onLog(`Vergadering aangemaakt: ${f.titel} (${f.datum})`, 'vergaderingen');
     setShowNew(false);
     onOpen(id);
@@ -2839,7 +2853,7 @@ function NewMeetingModal({ members, openActies, agendapuntenVooraf, agendapunten
         {openActies.length > 0 && (
           <label className="flex items-start gap-2 text-sm rounded-lg p-2.5 ml-6" style={{ background: C.paperDim, opacity: actiepuntPunt ? 1 : 0.5 }}>
             <input type="checkbox" disabled={!actiepuntPunt} checked={actiepuntPunt && actielijstOpnemen} onChange={e => setActielijstOpnemen(e.target.checked)} className="mt-0.5" />
-            <span>Actielijst opnemen: de {openActies.length} openstaande actiepunten bij dit agendapunt zetten</span>
+            <span>Actielijst opnemen: de {openActies.length} openstaande actiepunten van vorige vergaderingen bij dit agendapunt tonen <span className="text-xs" style={{ color: C.inkSoft }}>(later aan/uit te zetten)</span></span>
           </label>
         )}
       </div>
@@ -2926,31 +2940,27 @@ function MeetingDetail({ members, vergadering, vergaderingen, setVergaderingen, 
     setActieVoorPunt(null);
   }
   function toggleActie(id) {
-    setActielijst(actielijst.map(a => a.id === id ? { ...a, status: a.status === 'klaar' ? 'open' : 'klaar' } : a));
+    setActielijst(actielijst.map(a => {
+      if (a.id !== id) return a;
+      if (a.status === 'klaar') { const { afgerondIn, ...rest } = a; return { ...rest, status: 'open' }; }
+      return { ...a, status: 'klaar', afgerondIn: vergadering.id };
+    }));
   }
-  // Is dit het agendapunt "Actiepunten vorige vergadering"? (ook herkend aan de titel, voor oudere vergaderingen)
-  function isVorigeActiesPunt(p) { return !!p.vorigeActies || /^Actiepunten vorige vergadering/i.test(p.titel || ''); }
-  function actielijstOpgenomen(p) { return p.actielijstOpgenomen != null ? p.actielijstOpgenomen : actielijst.some(a => a.agendapuntId === p.id); }
   function zetActielijstOpgenomen(p, aan) {
-    if (aan) {
-      setActielijst(actielijst.map(a => (a.status !== 'klaar' && a.agendapuntId !== p.id)
-        ? { ...a, vorigeKoppeling: { vergaderingId: a.vergaderingId, vergaderingTitel: a.vergaderingTitel, agendapuntId: a.agendapuntId, agendapuntTitel: a.agendapuntTitel },
-            vergaderingId: vergadering.id, vergaderingTitel: vergadering.titel, agendapuntId: p.id, agendapuntTitel: p.titel }
-        : a));
-      onLog(`Actielijst opgenomen bij agendapunt: ${p.titel} (${vergadering.titel})`, 'vergaderingen');
-    } else {
-      setActielijst(actielijst.map(a => (a.agendapuntId === p.id && a.status !== 'klaar' && a.vorigeKoppeling)
-        ? (({ vorigeKoppeling, ...rest }) => ({ ...rest, ...vorigeKoppeling }))(a)
-        : a));
-      onLog(`Actielijst niet meer opgenomen bij agendapunt: ${p.titel} (${vergadering.titel})`, 'vergaderingen');
-    }
     updatePunt(p.id, { vorigeActies: true, actielijstOpgenomen: aan });
+    onLog(`Actielijst ${aan ? 'opgenomen bij' : 'niet meer opgenomen bij'} agendapunt: ${p.titel} (${vergadering.titel})`, 'vergaderingen');
   }
+  // Eenmalig herstel: in een eerdere versie werden actiepunten naar de nieuwe vergadering verplaatst.
+  // Ze horen bij hun oorspronkelijke vergadering/agendapunt; hier worden ze daar teruggezet.
+  useEffect(() => {
+    if (readOnly || !actielijst.some(a => a.vorigeKoppeling)) return;
+    setActielijst(actielijst.map(a => a.vorigeKoppeling ? (({ vorigeKoppeling, ...rest }) => ({ ...rest, ...vorigeKoppeling }))(a) : a));
+  }, [actielijst, readOnly]);
   function removeActie(id) {
     setActielijst(actielijst.filter(a => a.id !== id));
   }
   function exportWord() {
-    const html = vergaderingWordHtml(vergadering, actielijst, logoHoogteCm);
+    const html = vergaderingWordHtml(vergadering, actielijst, logoHoogteCm, vergaderingen);
     downloadWordDoc({ titel: vergadering.titel, filename: `BladelsCreatief_${vergadering.titel.replace(/\s+/g, '_')}_${vergadering.datum}.doc`, bodyHtml: html });
   }
 
@@ -2986,7 +2996,9 @@ function MeetingDetail({ members, vergadering, vergaderingen, setVergaderingen, 
 
       <div className="space-y-3">
         {vergadering.agendapunten.map((p, i) => {
-          const acties = actielijst.filter(a => a.agendapuntId === p.id);
+          const acties = actielijst.filter(a => a.vergaderingId === vergadering.id && a.agendapuntId === p.id);
+          const toonOvergenomen = isVorigeActiesPunt(p) && actielijstOpgenomenBijPunt(p);
+          const overgenomen = toonOvergenomen ? overgenomenActies(vergadering, actielijst, vergaderingen) : [];
           return (
             <Card key={p.id} className="p-4">
               <div className="flex items-start justify-between gap-2 mb-2">
@@ -3039,9 +3051,31 @@ function MeetingDetail({ members, vergadering, vergaderingen, setVergaderingen, 
               </div>
               {isVorigeActiesPunt(p) && !readOnly && (
                 <label className="flex items-start gap-2 text-sm rounded-lg p-2 mt-2.5" style={{ background: C.paperDim }}>
-                  <input type="checkbox" className="mt-0.5" checked={actielijstOpgenomen(p)} onChange={e => zetActielijstOpgenomen(p, e.target.checked)} />
-                  <span>Actielijst bij dit agendapunt opnemen <span className="text-xs" style={{ color: C.inkSoft }}>— zet alle openstaande actiepunten uit de actielijst hieronder. Uitvinken zet nog openstaande punten terug naar hun vorige vergadering; afgevinkte punten blijven hier staan.</span></span>
+                  <input type="checkbox" className="mt-0.5" checked={actielijstOpgenomenBijPunt(p)} onChange={e => zetActielijstOpgenomen(p, e.target.checked)} />
+                  <span>Actielijst van vorige vergaderingen bij dit agendapunt opnemen <span className="text-xs" style={{ color: C.inkSoft }}>— toont alle openstaande actiepunten uit eerdere vergaderingen, met agendapunt en datum waar ze bij hoorden. Dit kun je later aan- en uitzetten.</span></span>
                 </label>
+              )}
+              {toonOvergenomen && (
+                <div className="mt-2.5">
+                  <span className="block text-xs font-medium mb-1" style={{ color: C.inkSoft }}>Actiepunten van vorige vergaderingen ({overgenomen.length})</span>
+                  {overgenomen.length > 0 ? (
+                    <div className="space-y-1">
+                      {overgenomen.map(a => (
+                        <div key={a.id} className="flex items-start gap-2 text-sm px-2 py-1.5 rounded" style={{ background: C.paperDim }}>
+                          <button onClick={() => !readOnly && toggleActie(a.id)} disabled={readOnly} className="mt-0.5" style={{ color: a.status === 'klaar' ? C.sageDeep : C.inkSoft }}>
+                            {a.status === 'klaar' ? <CheckSquare size={15} /> : <Square size={15} />}
+                          </button>
+                          <div className="flex-1">
+                            <span style={{ textDecoration: a.status === 'klaar' ? 'line-through' : 'none', color: a.status === 'klaar' ? C.inkSoft : C.ink }}>{a.omschrijving}</span>
+                            <span className="block text-xs" style={{ color: C.inkSoft }}>Uit: {herkomstTekst(a, vergaderingen)}</span>
+                          </div>
+                          <span className="text-xs" style={{ color: C.inkSoft }}>{a.wie || '—'}</span>
+                          <span className="text-xs" style={{ color: C.inkSoft }}>{a.deadline ? fmtDate(a.deadline) : ''}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <p className="text-xs italic" style={{ color: C.inkSoft }}>Geen openstaande actiepunten van vorige vergaderingen.</p>}
+                </div>
               )}
               <div className="mt-2.5">
                 <div className="flex items-center justify-between mb-1">
