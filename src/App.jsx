@@ -55,7 +55,7 @@ function saldoPeriode(tx, rekening, vanaf, tot) {
 }
 const SEED_YEARS = [2025,2026,2027];
 
-const APP_VERSIE = '04-12-2026';
+const APP_VERSIE = '07-12-2026';
 const SEED_SLOTS = ["ma 11.00 - 16.00","di 10.00 - 16.00","wo 09.00 - 12.30","wo 19.00 - 22.00","do 09.30 - 16.00","do 19.00 - 22.00"];
 const SEED_AGENDAPUNTEN_VOORAF = ["Opening", "Mededelingen", "Vaststellen agenda", "Notulen vorige vergadering"];
 const SEED_AGENDAPUNTEN_AFSLUITEND = ["Rondvraag", "Sluiting"];
@@ -73,6 +73,7 @@ const SEED_ROLPERMISSIES = [
   { id: 2, patroon: 'penningmeester', tabs: ['financien', 'begroting', 'facturen'] },
   { id: 3, patroon: 'secretaris', tabs: ['vergaderingen', 'leden'] },
   { id: 4, patroon: 'ledenadministratie', tabs: ['leden', 'workshops'] },
+  { id: 5, patroon: 'bestuurslid', tabs: ['vergaderingen'] },
 ];
 /* 'facturen' is een los, extra aan te vinken recht (geen echt tabblad) binnen Rolbeheer —
    bepaalt wie de knop "Factuur aanmaken" in Financiën te zien krijgt. */
@@ -1163,7 +1164,7 @@ export default function BladelsCreatiefApp() {
   const [contributies, setContributies] = useStored('bladels:contributies', [], true, flash);
   const [pins, setPins] = useStored('bladels:pins', {}, true, flash);
   const [beveiliging, setBeveiliging] = useStored('bladels:beveiliging', { tfaVerplicht: false, tfaVertrouwensdagen: 30, wachtwoordEisen: false }, true, flash);
-  const [standaarden, setStandaarden] = useStored('bladels:standaarden', {
+  const [standaarden, setStandaarden, standaardenKlaar] = useStored('bladels:standaarden', {
     idleTimeoutMinuten: 3, logoHoogteCm: 2.5,
     verenigingWebsite: 'www.BladelsCreatief.nl', verenigingEmail: 'info@bladelscreatief.nl',
     verenigingAdres: 'Roodborstje 9 Bladel', verenigingIban: 'NL13 RABO 0107 5409 08', jaarcontributie: 105, startsaldoKas: 0,
@@ -1172,11 +1173,20 @@ export default function BladelsCreatiefApp() {
   const [workshopSortering, setWorkshopSortering] = useStored('bladels:workshopsortering', { veld: 'datum', richting: 'desc' }, true);
   const [tfaSecrets, setTfaSecrets] = useStored('bladels:tfa-secrets', {}, true);
   const [tfaVertrouwd, setTfaVertrouwd] = useStored('bladels:tfa-vertrouwd', {}, true);
-  const [rolpermissies, setRolpermissies] = useStored('bladels:rolpermissies', SEED_ROLPERMISSIES, true, flash);
+  const [rolpermissies, setRolpermissies, rolKlaar] = useStored('bladels:rolpermissies', SEED_ROLPERMISSIES, true, flash);
   const [logboek, setLogboek] = useStored('bladels:logboek', [], true);
   const [prullenbak, setPrullenbak] = useStored('bladels:prullenbak', [], true, flash);
   const [ingelogd, setIngelogd] = useState(null);
   const [pendingQuery, setPendingQuery] = useState('');
+  // Eenmalig: regel 'bestuurslid' (mag vergaderingen bewerken) toevoegen aan reeds opgeslagen rolrechten.
+  // Daarna is de regel gewoon aan te passen of te verwijderen in Rolbeheer.
+  useEffect(() => {
+    if (!ingelogd || !rolKlaar || !standaardenKlaar || standaarden.bestuurslidRegelToegevoegd) return;
+    if (!rolpermissies.some(r => (r.patroon || '').toLowerCase() === 'bestuurslid')) {
+      setRolpermissies([...rolpermissies, { id: uid(rolpermissies), patroon: 'bestuurslid', tabs: ['vergaderingen'] }]);
+    }
+    setStandaarden({ ...standaarden, bestuurslidRegelToegevoegd: true });
+  }, [ingelogd, rolKlaar, standaardenKlaar]);
   // Zoekopdracht uit 'Zoek overal' alleen eenmalig meegeven; anders komt het filter bij elk bezoek aan het tabblad terug.
   useEffect(() => { if (pendingQuery) setPendingQuery(''); }, [tab]);
 
