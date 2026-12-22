@@ -1157,12 +1157,19 @@ export default function BladelsCreatiefApp() {
   const [budget, setBudget] = useStored('bladels:begroting', SEED_BUDGET, true, flash);
   const [boekjaren, setBoekjaren] = useStored('bladels:boekjaren', SEED_YEARS, true, flash);
   const [notulenPopout, setNotulenPopout] = useState(null); // { win, host, vergaderingId } voor het apart notulenvenster
-  const [vergaderingen, setVergaderingen] = useStored('bladels:vergaderingen', [], true, flash, (tab === 'vergaderingen' || notulenPopout) ? 4000 : 0);
+  const [notulenPaneel, setNotulenPaneel] = useState(null);   // { vergaderingId }: notulenpaneel binnen de pagina (tablet/klein scherm)
+  const [staand, setStaand] = useState(() => typeof window !== 'undefined' && window.innerHeight > window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setStaand(window.innerHeight > window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const [vergaderingen, setVergaderingen] = useStored('bladels:vergaderingen', [], true, flash, (tab === 'vergaderingen' || notulenPopout || notulenPaneel) ? 4000 : 0);
   const [overigeActiviteiten, setOverigeActiviteiten] = useStored('bladels:overigeactiviteiten', [], true, flash);
   const [facturen, setFacturen] = useStored('bladels:facturen', [], true, flash);
   const [factuurteller, setFactuurteller] = useStored('bladels:factuurteller', {}, true, flash);
   const [wachtlijst, setWachtlijst] = useStored('bladels:wachtlijst', [], true, flash);
-  const [actielijst, setActielijst] = useStored('bladels:actielijst', [], true, flash, (tab === 'vergaderingen' || notulenPopout) ? 4000 : 0);
+  const [actielijst, setActielijst] = useStored('bladels:actielijst', [], true, flash, (tab === 'vergaderingen' || notulenPopout || notulenPaneel) ? 4000 : 0);
   const [contributies, setContributies] = useStored('bladels:contributies', [], true, flash);
   const [pins, setPins] = useStored('bladels:pins', {}, true, flash);
   const [beveiliging, setBeveiliging] = useStored('bladels:beveiliging', { tfaVerplicht: false, tfaVertrouwensdagen: 30, wachtwoordEisen: false }, true, flash);
@@ -1222,6 +1229,12 @@ export default function BladelsCreatiefApp() {
   }, [ingelogd]);
 
   function openNotulenPopout(vergaderingId) {
+    // Tablet of smal scherm: geen tweede venster maar een paneel naast de app.
+    const aanraking = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (aanraking || window.innerWidth < 900) {
+      setNotulenPaneel({ vergaderingId });
+      return '';
+    }
     if (notulenPopout && notulenPopout.win && !notulenPopout.win.closed) {
       notulenPopout.win.focus();
       setNotulenPopout({ ...notulenPopout, vergaderingId });
@@ -1260,6 +1273,7 @@ export default function BladelsCreatiefApp() {
       try { notulenPopout.win.close(); } catch (e) { /* al gesloten */ }
       setNotulenPopout(null);
     }
+    if (!ingelogd && notulenPaneel) setNotulenPaneel(null);
   }, [ingelogd]);
 
   useEffect(() => {
@@ -1311,7 +1325,8 @@ export default function BladelsCreatiefApp() {
   }
 
   return (
-    <div className="min-h-screen w-full" style={{ background: C.paper, color: C.ink, fontFamily: 'Inter, ui-sans-serif, system-ui' }}>
+    <div className="min-h-screen w-full" style={{ background: C.paper, color: C.ink, fontFamily: 'Inter, ui-sans-serif, system-ui',
+      ...(notulenPaneel ? (staand ? { paddingBottom: '50vh' } : { paddingRight: '46vw' }) : {}) }}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap');
         * { box-sizing: border-box; }
@@ -1351,7 +1366,7 @@ export default function BladelsCreatiefApp() {
         {tab === 'vergaderingen' && <VergaderingenTab members={members} vergaderingen={vergaderingen} setVergaderingen={setVergaderingen} actielijst={actielijst} setActielijst={setActielijst}
           agendapuntenVooraf={agendapuntenVooraf} agendapuntenAfsluitend={agendapuntenAfsluitend} logoHoogteCm={standaarden.logoHoogteCm}
           readOnly={readOnly('vergaderingen')} onTrash={trashIt} onLog={logAction}
-          onPopoutNotulen={openNotulenPopout} popoutOpen={notulenPopout ? notulenPopout.vergaderingId : null} />}
+          onPopoutNotulen={openNotulenPopout} popoutOpen={notulenPopout ? notulenPopout.vergaderingId : (notulenPaneel ? notulenPaneel.vergaderingId : null)} />}
         {tab === 'kalender' && <KalenderTab workshops={workshops} vergaderingen={vergaderingen}
           overigeActiviteiten={overigeActiviteiten} setOverigeActiviteiten={setOverigeActiviteiten} dagdelen={dagdelen}
           readOnly={readOnly('kalender')} onTrash={trashIt} onLog={logAction} />}
@@ -1393,6 +1408,14 @@ export default function BladelsCreatiefApp() {
         <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 px-3.5 py-2 rounded-lg shadow-lg text-sm"
           style={{ background: toast.ok ? C.sageDeep : C.rose, color: '#fff' }}>
           {toast.ok ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />} {toast.tekst}
+        </div>
+      )}
+      {notulenPaneel && (
+        <div className="fixed z-40 overflow-y-auto shadow-2xl" style={{ background: C.paper, borderColor: C.border,
+          ...(staand ? { left: 0, right: 0, bottom: 0, height: '50vh', borderTop: `2px solid ${C.border}` } : { top: 0, right: 0, bottom: 0, width: '46vw', borderLeft: `2px solid ${C.border}` }) }}>
+          <NotulenVenster vergadering={vergaderingen.find(v => v.id === notulenPaneel.vergaderingId)} vergaderingen={vergaderingen}
+            setVergaderingen={setVergaderingen} actielijst={actielijst} setActielijst={setActielijst} onLog={logAction} readOnly={readOnly('vergaderingen')}
+            inPaneel onClose={() => setNotulenPaneel(null)} />
         </div>
       )}
       {notulenPopout && createPortal(
@@ -2927,7 +2950,7 @@ function NewMeetingModal({ members, openActies, agendapuntenVooraf, agendapunten
 
 /* Apart venster (pop-out) met de hele agenda en alle notulenvelden onder elkaar. Wordt vanuit App in een
    tweede browservenster getoond, zodat er in het hoofdvenster vrij door de app genavigeerd kan worden. */
-function NotulenVenster({ vergadering, vergaderingen, setVergaderingen, actielijst, setActielijst, readOnly, onLog, onClose }) {
+function NotulenVenster({ vergadering, vergaderingen, setVergaderingen, actielijst, setActielijst, readOnly, onLog, onClose, inPaneel }) {
   const [actieVoorPunt, setActieVoorPunt] = useState(null);
   if (!vergadering) {
     return <div className="p-6 text-sm" style={{ color: C.ink }}>Deze vergadering bestaat niet meer. <button className="underline" onClick={onClose}>Venster sluiten</button></div>;
@@ -2952,7 +2975,7 @@ function NotulenVenster({ vergadering, vergaderingen, setVergaderingen, actielij
     }));
   }
   return (
-    <div style={{ background: C.paper, minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif', color: C.ink }}>
+    <div style={{ background: C.paper, minHeight: inPaneel ? '100%' : '100vh', fontFamily: 'Inter, system-ui, sans-serif', color: C.ink }}>
       <div className="sticky top-0 z-10 px-5 py-3 border-b flex items-center justify-between gap-3 flex-wrap" style={{ background: C.card, borderColor: C.border }}>
         <div>
           <div className="font-semibold" style={{ fontFamily: 'Fraunces, serif', fontSize: 18 }}>{vergadering.titel}</div>
@@ -2962,7 +2985,7 @@ function NotulenVenster({ vergadering, vergaderingen, setVergaderingen, actielij
         </div>
         <div className="flex items-center gap-3">
           <span className="text-xs" style={{ color: C.inkSoft }}>{readOnly ? 'Alleen lezen' : 'Wijzigingen worden automatisch opgeslagen'}</span>
-          <Btn tone="outline" size="sm" onClick={onClose}>Venster sluiten</Btn>
+          <Btn tone="outline" size="sm" onClick={onClose}>{inPaneel ? 'Paneel sluiten' : 'Venster sluiten'}</Btn>
         </div>
       </div>
       <div className="max-w-4xl mx-auto p-5 space-y-4">
