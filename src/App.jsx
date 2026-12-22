@@ -8,6 +8,7 @@ import {
   Settings, History, RotateCcw, DatabaseBackup, CheckCircle2, AlertCircle, Palette, Clock3, Upload, Phone, MessageCircle, ChevronUp, ChevronDown, Copy, Lock, Sliders,
   ExternalLink, Paperclip
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 
 /* ============================== SEED DATA ==============================
@@ -55,7 +56,7 @@ function saldoPeriode(tx, rekening, vanaf, tot) {
 }
 const SEED_YEARS = [2025,2026,2027];
 
-const APP_VERSIE = '07-12-2026';
+const APP_VERSIE = '22-12-2026';
 const SEED_SLOTS = ["ma 11.00 - 16.00","di 10.00 - 16.00","wo 09.00 - 12.30","wo 19.00 - 22.00","do 09.30 - 16.00","do 19.00 - 22.00"];
 const SEED_AGENDAPUNTEN_VOORAF = ["Opening", "Mededelingen", "Vaststellen agenda", "Notulen vorige vergadering"];
 const SEED_AGENDAPUNTEN_AFSLUITEND = ["Rondvraag", "Sluiting"];
@@ -1155,12 +1156,13 @@ export default function BladelsCreatiefApp() {
   }, [accounts]);
   const [budget, setBudget] = useStored('bladels:begroting', SEED_BUDGET, true, flash);
   const [boekjaren, setBoekjaren] = useStored('bladels:boekjaren', SEED_YEARS, true, flash);
-  const [vergaderingen, setVergaderingen] = useStored('bladels:vergaderingen', [], true, flash, tab === 'vergaderingen' ? 4000 : 0);
+  const [notulenPopout, setNotulenPopout] = useState(null); // { win, host, vergaderingId } voor het apart notulenvenster
+  const [vergaderingen, setVergaderingen] = useStored('bladels:vergaderingen', [], true, flash, (tab === 'vergaderingen' || notulenPopout) ? 4000 : 0);
   const [overigeActiviteiten, setOverigeActiviteiten] = useStored('bladels:overigeactiviteiten', [], true, flash);
   const [facturen, setFacturen] = useStored('bladels:facturen', [], true, flash);
   const [factuurteller, setFactuurteller] = useStored('bladels:factuurteller', {}, true, flash);
   const [wachtlijst, setWachtlijst] = useStored('bladels:wachtlijst', [], true, flash);
-  const [actielijst, setActielijst] = useStored('bladels:actielijst', [], true, flash, tab === 'vergaderingen' ? 4000 : 0);
+  const [actielijst, setActielijst] = useStored('bladels:actielijst', [], true, flash, (tab === 'vergaderingen' || notulenPopout) ? 4000 : 0);
   const [contributies, setContributies] = useStored('bladels:contributies', [], true, flash);
   const [pins, setPins] = useStored('bladels:pins', {}, true, flash);
   const [beveiliging, setBeveiliging] = useStored('bladels:beveiliging', { tfaVerplicht: false, tfaVertrouwensdagen: 30, wachtwoordEisen: false }, true, flash);
@@ -1219,6 +1221,47 @@ export default function BladelsCreatiefApp() {
     return () => clearInterval(interval);
   }, [ingelogd]);
 
+  function openNotulenPopout(vergaderingId) {
+    if (notulenPopout && notulenPopout.win && !notulenPopout.win.closed) {
+      notulenPopout.win.focus();
+      setNotulenPopout({ ...notulenPopout, vergaderingId });
+      return '';
+    }
+    const win = window.open('', 'bladels-notulen', 'width=1000,height=900,resizable=yes,scrollbars=yes');
+    if (!win) return 'Het notulenvenster is geblokkeerd door je browser. Sta pop-ups toe voor deze site en probeer opnieuw.';
+    const doc = win.document;
+    doc.head.innerHTML = '';
+    doc.body.innerHTML = '';
+    doc.title = 'Notulen — BladelsCreatief';
+    const meta = doc.createElement('meta'); meta.setAttribute('charset', 'utf-8'); doc.head.appendChild(meta);
+    document.querySelectorAll('link[rel="stylesheet"], style').forEach(n => {
+      const kopie = n.cloneNode(true);
+      if (n.tagName === 'LINK') kopie.href = n.href;
+      doc.head.appendChild(kopie);
+    });
+    doc.body.style.margin = '0';
+    doc.body.style.background = C.paper;
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
+    win.addEventListener('pagehide', () => setNotulenPopout(null));
+    setNotulenPopout({ win, host, vergaderingId });
+    return '';
+  }
+  // Notulenvenster sluiten bij uitloggen of als het hoofdvenster sluit/ververst; en bijhouden of het nog open is.
+  useEffect(() => {
+    if (!notulenPopout) return undefined;
+    const sluit = () => { try { notulenPopout.win.close(); } catch (e) { /* al gesloten */ } };
+    window.addEventListener('beforeunload', sluit);
+    const check = setInterval(() => { if (notulenPopout.win.closed) setNotulenPopout(null); }, 1000);
+    return () => { window.removeEventListener('beforeunload', sluit); clearInterval(check); };
+  }, [notulenPopout]);
+  useEffect(() => {
+    if (!ingelogd && notulenPopout) {
+      try { notulenPopout.win.close(); } catch (e) { /* al gesloten */ }
+      setNotulenPopout(null);
+    }
+  }, [ingelogd]);
+
   useEffect(() => {
     if (!ingelogd) return;
     let timer;
@@ -1227,13 +1270,15 @@ export default function BladelsCreatiefApp() {
       timer = setTimeout(() => handleLogout('inactiviteit'), standaarden.idleTimeoutMinuten * 60 * 1000);
     }
     const events = ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'];
-    events.forEach(e => window.addEventListener(e, resetTimer));
+    // Activiteit in het notulenvenster telt ook mee voor de uitlogtimer.
+    const vensters = [window, ...(notulenPopout && notulenPopout.win && !notulenPopout.win.closed ? [notulenPopout.win] : [])];
+    vensters.forEach(w => events.forEach(e => w.addEventListener(e, resetTimer)));
     resetTimer();
     return () => {
       clearTimeout(timer);
-      events.forEach(e => window.removeEventListener(e, resetTimer));
+      vensters.forEach(w => { try { events.forEach(e => w.removeEventListener(e, resetTimer)); } catch (err) { /* venster weg */ } });
     };
-  }, [ingelogd, standaarden.idleTimeoutMinuten]);
+  }, [ingelogd, standaarden.idleTimeoutMinuten, notulenPopout && notulenPopout.win]);
 
   if (!ingelogd) {
     return <LoginScreen members={members} pins={pins} setPins={setPins} beveiliging={beveiliging}
@@ -1305,7 +1350,8 @@ export default function BladelsCreatiefApp() {
           readOnly={readOnly('workshops')} initialQuery={pendingQuery} onTrash={trashIt} onLog={logAction} />}
         {tab === 'vergaderingen' && <VergaderingenTab members={members} vergaderingen={vergaderingen} setVergaderingen={setVergaderingen} actielijst={actielijst} setActielijst={setActielijst}
           agendapuntenVooraf={agendapuntenVooraf} agendapuntenAfsluitend={agendapuntenAfsluitend} logoHoogteCm={standaarden.logoHoogteCm}
-          readOnly={readOnly('vergaderingen')} onTrash={trashIt} onLog={logAction} />}
+          readOnly={readOnly('vergaderingen')} onTrash={trashIt} onLog={logAction}
+          onPopoutNotulen={openNotulenPopout} popoutOpen={notulenPopout ? notulenPopout.vergaderingId : null} />}
         {tab === 'kalender' && <KalenderTab workshops={workshops} vergaderingen={vergaderingen}
           overigeActiviteiten={overigeActiviteiten} setOverigeActiviteiten={setOverigeActiviteiten} dagdelen={dagdelen}
           readOnly={readOnly('kalender')} onTrash={trashIt} onLog={logAction} />}
@@ -1349,6 +1395,10 @@ export default function BladelsCreatiefApp() {
           {toast.ok ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />} {toast.tekst}
         </div>
       )}
+      {notulenPopout && createPortal(
+        <NotulenVenster vergadering={vergaderingen.find(v => v.id === notulenPopout.vergaderingId)} vergaderingen={vergaderingen}
+          setVergaderingen={setVergaderingen} actielijst={actielijst} setActielijst={setActielijst} onLog={logAction} readOnly={readOnly('vergaderingen')} onClose={() => { try { notulenPopout.win.close(); } catch (e) { /* */ } setNotulenPopout(null); }} />,
+        notulenPopout.host)}
     </div>
   );
 }
@@ -2668,14 +2718,14 @@ ${wr}
 }
 
 
-function VergaderingenTab({ members, vergaderingen, setVergaderingen, actielijst, setActielijst, agendapuntenVooraf, agendapuntenAfsluitend, logoHoogteCm, readOnly, onTrash, onLog }) {
+function VergaderingenTab({ members, vergaderingen, setVergaderingen, actielijst, setActielijst, agendapuntenVooraf, agendapuntenAfsluitend, logoHoogteCm, readOnly, onTrash, onLog, onPopoutNotulen, popoutOpen }) {
   const [view, setView] = useState('lijst');
   const [selectedId, setSelectedId] = useState(null);
   const selected = vergaderingen.find(v => v.id === selectedId);
 
   if (view === 'detail' && selected) {
     return <MeetingDetail members={members} vergadering={selected} vergaderingen={vergaderingen} setVergaderingen={setVergaderingen}
-      actielijst={actielijst} setActielijst={setActielijst} logoHoogteCm={logoHoogteCm} onBack={() => setView('lijst')} readOnly={readOnly} onLog={onLog} />;
+      actielijst={actielijst} setActielijst={setActielijst} logoHoogteCm={logoHoogteCm} onBack={() => setView('lijst')} readOnly={readOnly} onLog={onLog} onPopoutNotulen={onPopoutNotulen} popoutOpen={popoutOpen} />;
   }
   if (view === 'actielijst') {
     return <ActielijstView actielijst={actielijst} setActielijst={setActielijst} logoHoogteCm={logoHoogteCm} onBack={() => setView('lijst')} readOnly={readOnly} />;
@@ -2875,7 +2925,81 @@ function NewMeetingModal({ members, openActies, agendapuntenVooraf, agendapunten
   );
 }
 
-function MeetingDetail({ members, vergadering, vergaderingen, setVergaderingen, actielijst, setActielijst, logoHoogteCm, onBack, readOnly, onLog }) {
+/* Apart venster (pop-out) met de hele agenda en alle notulenvelden onder elkaar. Wordt vanuit App in een
+   tweede browservenster getoond, zodat er in het hoofdvenster vrij door de app genavigeerd kan worden. */
+function NotulenVenster({ vergadering, vergaderingen, setVergaderingen, actielijst, setActielijst, readOnly, onLog, onClose }) {
+  const [actieVoorPunt, setActieVoorPunt] = useState(null);
+  if (!vergadering) {
+    return <div className="p-6 text-sm" style={{ color: C.ink }}>Deze vergadering bestaat niet meer. <button className="underline" onClick={onClose}>Venster sluiten</button></div>;
+  }
+  function updatePunt(puntId, patch) {
+    setVergaderingen(vergaderingen.map(x => x.id === vergadering.id
+      ? { ...x, agendapunten: x.agendapunten.map(p => p.id === puntId ? { ...p, ...patch } : p) } : x));
+  }
+  function addActie(punt, data) {
+    setActielijst([...actielijst, {
+      id: uid(actielijst), omschrijving: data.omschrijving, wie: data.wie, deadline: data.deadline, status: 'open',
+      vergaderingId: vergadering.id, vergaderingTitel: vergadering.titel, agendapuntId: punt.id, agendapuntTitel: punt.titel,
+    }]);
+    onLog(`Actiepunt toegevoegd: ${data.omschrijving} (${vergadering.titel})`, 'vergaderingen');
+    setActieVoorPunt(null);
+  }
+  function toggleActie(id) {
+    setActielijst(actielijst.map(a => {
+      if (a.id !== id) return a;
+      if (a.status === 'klaar') { const { afgerondIn, ...rest } = a; return { ...rest, status: 'open' }; }
+      return { ...a, status: 'klaar', afgerondIn: vergadering.id };
+    }));
+  }
+  return (
+    <div style={{ background: C.paper, minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif', color: C.ink }}>
+      <div className="sticky top-0 z-10 px-5 py-3 border-b flex items-center justify-between gap-3 flex-wrap" style={{ background: C.card, borderColor: C.border }}>
+        <div>
+          <div className="font-semibold" style={{ fontFamily: 'Fraunces, serif', fontSize: 18 }}>{vergadering.titel}</div>
+          <div className="text-xs" style={{ color: C.inkSoft }}>
+            {fmtDate(vergadering.datum)}{vergadering.locatie ? ` · ${vergadering.locatie}` : ''}{vergadering.aanwezigen ? ` · Aanwezig: ${vergadering.aanwezigen}` : ''}
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-xs" style={{ color: C.inkSoft }}>{readOnly ? 'Alleen lezen' : 'Wijzigingen worden automatisch opgeslagen'}</span>
+          <Btn tone="outline" size="sm" onClick={onClose}>Venster sluiten</Btn>
+        </div>
+      </div>
+      <div className="max-w-4xl mx-auto p-5 space-y-4">
+        {vergadering.agendapunten.map((p, i) => (
+          <Card key={p.id} className="p-4">
+            <div className="font-semibold mb-1" style={{ fontFamily: 'Fraunces, serif' }}>{i + 1}. {p.titel}</div>
+            {p.toelichting ? <p className="text-sm mb-2 whitespace-pre-wrap" style={{ color: C.inkSoft }}>{p.toelichting}</p> : null}
+            <Field label="Notulen">
+              <DebouncedField textarea disabled={readOnly} value={p.notulen || ''} onCommit={v => updatePunt(p.id, { notulen: v })}
+                style={{ ...inputStyle, overflow: 'hidden', resize: 'none', minHeight: '9em' }} />
+            </Field>
+            <div className="mt-3">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-medium" style={{ color: C.inkSoft }}>Actiepunten bij dit agendapunt</span>
+                {!readOnly && <button onClick={() => setActieVoorPunt(p)} className="text-xs underline" style={{ color: C.clay }}>+ actiepunt</button>}
+              </div>
+              {actielijst.filter(a => a.vergaderingId === vergadering.id && a.agendapuntId === p.id).map(a => (
+                <div key={a.id} className="flex items-center gap-2 text-sm px-2 py-1.5 rounded mb-1" style={{ background: C.paperDim }}>
+                  <button onClick={() => !readOnly && toggleActie(a.id)} disabled={readOnly} style={{ color: a.status === 'klaar' ? C.sageDeep : C.inkSoft }}>
+                    {a.status === 'klaar' ? <CheckSquare size={15} /> : <Square size={15} />}
+                  </button>
+                  <span className="flex-1" style={{ textDecoration: a.status === 'klaar' ? 'line-through' : 'none', color: a.status === 'klaar' ? C.inkSoft : C.ink }}>{a.omschrijving}</span>
+                  <span className="text-xs" style={{ color: C.inkSoft }}>{a.wie || '—'}</span>
+                  <span className="text-xs" style={{ color: C.inkSoft }}>{a.deadline ? fmtDate(a.deadline) : ''}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        ))}
+        {!vergadering.agendapunten.length && <p className="text-sm italic" style={{ color: C.inkSoft }}>Deze vergadering heeft nog geen agendapunten.</p>}
+      </div>
+      {actieVoorPunt && <ActieForm punt={actieVoorPunt} onSave={data => addActie(actieVoorPunt, data)} onClose={() => setActieVoorPunt(null)} />}
+    </div>
+  );
+}
+
+function MeetingDetail({ members, vergadering, vergaderingen, setVergaderingen, actielijst, setActielijst, logoHoogteCm, onBack, readOnly, onLog, onPopoutNotulen, popoutOpen }) {
   const [actieVoorPunt, setActieVoorPunt] = useState(null);
   const [showAddPunt, setShowAddPunt] = useState(false);
   const [delPuntId, setDelPuntId] = useState(null);
@@ -3001,7 +3125,12 @@ function MeetingDetail({ members, vergadering, vergaderingen, setVergaderingen, 
 
       <div className="flex items-center justify-between">
         <h3 className="font-semibold flex items-center gap-1.5" style={{ fontFamily: 'Fraunces, serif', color: C.ink }}><Link2 size={16} /> Agenda &amp; notulen</h3>
-        {!readOnly && <Btn tone="outline" size="sm" icon={Plus} onClick={() => setShowAddPunt(true)}>Agendapunt toevoegen</Btn>}
+        <div className="flex items-center gap-2 flex-wrap">
+          {onPopoutNotulen && <Btn tone="sage" size="sm" icon={ExternalLink} onClick={() => { const fout = onPopoutNotulen(vergadering.id); if (fout) setBijlageFout(fout); }}>
+            {popoutOpen === vergadering.id ? 'Notulenvenster activeren' : 'Notulen in apart venster'}
+          </Btn>}
+          {!readOnly && <Btn tone="outline" size="sm" icon={Plus} onClick={() => setShowAddPunt(true)}>Agendapunt toevoegen</Btn>}
+        </div>
       </div>
 
       <div className="space-y-3">
