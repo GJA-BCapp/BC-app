@@ -56,7 +56,7 @@ function saldoPeriode(tx, rekening, vanaf, tot) {
 }
 const SEED_YEARS = [2025,2026,2027];
 
-const APP_VERSIE = '22-12-2026';
+const APP_VERSIE = '24-12-2026';
 const SEED_SLOTS = ["ma 11.00 - 16.00","di 10.00 - 16.00","wo 09.00 - 12.30","wo 19.00 - 22.00","do 09.30 - 16.00","do 19.00 - 22.00"];
 const SEED_AGENDAPUNTEN_VOORAF = ["Opening", "Mededelingen", "Vaststellen agenda", "Notulen vorige vergadering"];
 const SEED_AGENDAPUNTEN_AFSLUITEND = ["Rondvraag", "Sluiting"];
@@ -2697,10 +2697,10 @@ ${wr}${wr}
 <p>Hallo ${escapeHtml(lid.voornaam)},</p>
 ${wr}
 <p>Welkom bij BladelsCreatief!</p>
-<p>Bedankt voor je inschrijving, ik heb het formulier ontvangen — deze brief is ter controle van je gegevens.</p>
+<p>Bedankt voor je inschrijving, ik heb het formulier ontvangen, deze brief is ter controle van je gegevens.</p>
 <table><tr><td>${escapeHtml(fullName(lid))}</td><td>${escapeHtml(lid.email || '—')}</td></tr>
-<tr><td colspan="2">${escapeHtml(lid.adres || '—')}</td></tr>
-<tr><td>${escapeHtml(lid.postcode || '')} ${escapeHtml(lid.woonplaats || '')}</td><td>${escapeHtml(lid.telefoon || '—')} · ${lid.gebdatum ? fmtDate(lid.gebdatum) : '—'}</td></tr></table>
+<tr><td colspan="2">${escapeHtml([lid.adres, [lid.postcode, lid.woonplaats].filter(Boolean).join(' ')].filter(Boolean).join(', ') || '—')}</td></tr>
+<tr><td>${escapeHtml(lid.telefoon || '—')}</td><td>${lid.gebdatum ? fmtDate(lid.gebdatum) : '—'}</td></tr></table>
 <p>Graag een oké retour als de gegevens juist zijn, of het ontbrekende aanvullen.</p>
 ${wr}
 <p>We vinden het fijn je bij BladelsCreatief te begroeten. Er ligt een roze map in de kast in het atelier, daarin vind je o.a. de ledenlijst, huishoudelijk reglement en andere zaken ter inzage. Kijk hiervoor ook naar onze website.</p>
